@@ -1,42 +1,21 @@
-# $(BPFTOOL) $(LIBBPF_INCLUDE) $(LIBBPF_OBJ) from outside
+OUTPUT := $(abspath ../build)
+CLANG ?= clang
 
-OUTPUT ?= $(abspath .output)
-CLANG = clang-12
-LIBBPF_INCLUDE ?= $(abspath ../.output/libbpf/usr/include)
-LIBBPF_SRC ?= $(abspath ../libbpf/include)
-LIBBPF_OBJ ?= $(abspath ../.output/libbpf/libbpf.a)
-BPFTOOL ?= $(abspath ../.output/bpftool/bpftool)
+BPF_CFLAGS := -O2 -target bpf -D__TARGET_ARCH_x86 -Wall -Wno-unused-function
+USER_CFLAGS := -O2 -g -Wall -Wextra
 
-INCLUDES = -I$(OUTPUT) -I$(LIBBPF_INCLUDE) -I$(LIBBPF_SRC) -I/usr/include/x86_64-linux-gnu/
-TARGET = $(OUTPUT)/xdp $(OUTPUT)/hot_updating
-SRC = xdp.bpf.c $(OUTPUT)/vmlinux.h handler.bpf.h common.h mlp.bpf.h params.bpf.h
+.PHONY: all clean
 
-all: $(TARGET)
+all: $(OUTPUT)/xdp $(OUTPUT)/xdp.bpf.o
 
 $(OUTPUT):
-	$(shell if [ ! -e $(OUTPUT) ];then mkdir $(OUTPUT); fi)
+	mkdir -p $(OUTPUT)
 
-$(OUTPUT)/hot_updating: hot_updating.c mlp_params.bpf.h
-	$(CLANG) -g -Wall -lelf -lz $(INCLUDES) $< $(LIBBPF_OBJ) -o $@
+$(OUTPUT)/xdp.bpf.o: xdp.bpf.c mlp.h nn.h | $(OUTPUT)
+	$(CLANG) $(BPF_CFLAGS) -c $< -o $@
 
-$(OUTPUT)/test-mlp: test-mlp.c mlp.bpf.h params.bpf.h
-	$(CLANG) -O2 -g -Wall $(INCLUDES) $(LIBBPF_OBJ) $< -o $@
+$(OUTPUT)/xdp: xdp.c mlp.h nn.h weights.h $(OUTPUT)/xdp.bpf.o | $(OUTPUT)
+	$(CLANG) $(USER_CFLAGS) xdp.c -o $@ -lbpf -lelf -lz
 
-$(OUTPUT)/xdp: $(OUTPUT)/xdp.o
-	$(CLANG) -O3 -g -Wall -lelf -lz $^ $(LIBBPF_OBJ) -o $@
-
-$(OUTPUT)/xdp.o: xdp.c $(OUTPUT)/xdp.skel.h
-	$(CLANG) -O3 -g -Wall $(INCLUDES) -c $< -o $@
-
-$(OUTPUT)/xdp.skel.h: $(OUTPUT)/xdp.bpf.o 
-	$(BPFTOOL) gen skeleton $< > $@
-
-$(OUTPUT)/xdp.bpf.o: $(SRC)
-	$(CLANG) -g -O3 -target bpf $(INCLUDES) -c $< -o $@
-
-$(OUTPUT)/vmlinux.h: 
-	$(BPFTOOL) btf dump file /sys/kernel/btf/vmlinux format c > $@
-
-.PHONY: clean
 clean:
-	rm -fr $(OUTPUT)/*
+	rm -rf $(OUTPUT)
