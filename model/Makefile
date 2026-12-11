@@ -30,11 +30,10 @@ layers-check:
 		rm -f $(BUILD)/nn.layers.new; \
 	fi
 
-$(BUILD)/tvm_prebuilt.o: $(BUILD)/kernels.c $(BUILD)/nn_entry.c tvm_stub.c
+$(BUILD)/tvm_prebuilt.o: $(BUILD)/kernels.c $(BUILD)/nn_entry.c
 	$(CC) $(KFLAGS) -c -o $(BUILD)/kernels.o $(BUILD)/kernels.c
 	$(CC) $(KFLAGS) -c -o $(BUILD)/nn_entry.o $(BUILD)/nn_entry.c
-	$(CC) $(KFLAGS) -c -o $(BUILD)/tvm_stub.o tvm_stub.c
-	$(LD) -r -o $@ $(BUILD)/kernels.o $(BUILD)/nn_entry.o $(BUILD)/tvm_stub.o
+	$(LD) -r -o $@ $(BUILD)/kernels.o $(BUILD)/nn_entry.o
 
 clean:
 	rm -rf $(BUILD)

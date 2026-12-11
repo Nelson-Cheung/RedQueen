@@ -90,6 +90,69 @@ def symbol_map(names):
     return mat_for, relu_for
 
 
+def function_bodies(src):
+    bodies = {}
+    for match in re.finditer(
+        r"int32_t\s+(__tvm_ffi_[A-Za-z0-9_]+)\s*\([^)]*\)\s*\{", src
+    ):
+        name = match.group(1)
+        depth = 1
+        i = match.end()
+        while i < len(src) and depth:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        bodies[name] = src[match.end() : i - 1]
+    return bodies
+
+
+def compute_loop(body, name):
+    lines = body.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if re.match(r"\s+for\s*\(", line)),
+        None,
+    )
+    if start is None:
+        sys.exit(f"{name} has no compute loop")
+    kept = []
+    for line in lines[start:]:
+        if line.strip() == "return 0;":
+            break
+        kept.append(line)
+    if not kept:
+        sys.exit(f"{name} compute loop is empty")
+    return "\n".join(kept)
+
+
+def pointer_names(body, name):
+    names = re.findall(r"float\*\s+([A-Za-z_][A-Za-z0-9_]*)\s*=", body)
+    if len(names) < 2:
+        sys.exit(f"{name} does not name its input and output arrays")
+    return names
+
+
+def c_name(tvm_name):
+    return "nn_" + tvm_name[len("__tvm_ffi_") :]
+
+
+def emit_kernels(src):
+    parts = []
+    for name, body in function_bodies(src).items():
+        ptrs = pointer_names(body, name)
+        params = []
+        for i, ptr in enumerate(ptrs):
+            const = "" if i == len(ptrs) - 1 else "const "
+            params.append(f"{const}float *{ptr}")
+        parts.append(
+            f"void {c_name(name)}({', '.join(params)})\n{{\n{compute_loop(body, name)}\n}}\n"
+        )
+    if not parts:
+        sys.exit("TVM emitted no kernels")
+    return "#include <stdint.h>\n\n" + "\n".join(parts)
+
+
 def emit_entry(weights, names):
     mat_for, relu_for = symbol_map(names)
     width = spec.IN
@@ -99,29 +162,16 @@ def emit_entry(weights, names):
     for i, ((units, act), W) in enumerate(zip(spec.LAYERS, weights)):
         wt = np.ascontiguousarray(W.T)
         lines.append(c_array(f"w{i}", wt))
-        mat = mat_for[(width, units)]
+        mat = c_name(mat_for[(width, units)])
         decls.append(mat)
         step = [
             f"    /* layer {i}: {width} -> {units} */",
-            f"    shape_a[0] = 1; shape_a[1] = {width};",
-            f"    shape_b[0] = {width}; shape_b[1] = {units};",
-            f"    shape_c[0] = 1; shape_c[1] = {units};",
-            "    tensor2(&ta, cur, shape_a);",
-            f"    tensor2(&tb, w{i}, shape_b);",
-            "    tensor2(&tc, nxt, shape_c);",
-            f"    fill3(arg3, &ta, &tb, &tc);",
-            f"    if ({mat}(0, arg3, 3, 0)) return -1;",
+            f"    {mat}(cur, w{i}, nxt);",
         ]
         if act == "relu":
-            relu = relu_for[units]
+            relu = c_name(relu_for[units])
             decls.append(relu)
-            step += [
-                f"    shape_a[0] = 1; shape_a[1] = {units};",
-                "    tensor2(&ta, nxt, shape_a);",
-                "    tensor2(&tb, cur, shape_a);",
-                "    fill2(arg2, &ta, &tb);",
-                f"    if ({relu}(0, arg2, 2, 0)) return -1;",
-            ]
+            step.append(f"    {relu}(nxt, cur);")
             cur_after = "cur"
         else:
             step.append("    swap = cur; cur = nxt; nxt = swap;")
@@ -129,55 +179,16 @@ def emit_entry(weights, names):
         lines.append("\n".join(step))
         width = units
     body = "\n".join(lines)
-    ordered = list(dict.fromkeys(decls))
     externs = "\n".join(
-        f"extern int32_t {name}(void *, void *, int32_t, void *);" for name in ordered
+        f"extern void {name}(const float *, const float *, float *);"
+        if name.startswith("nn_matmul")
+        else f"extern void {name}(const float *, float *);"
+        for name in dict.fromkeys(decls)
     )
     return f"""
 #include <stdint.h>
-#include "dlpack/dlpack.h"
-#include "tvm/ffi/c_api.h"
 
 {externs}
-
-static void tensor2(DLTensor *t, void *data, int64_t *shape)
-{{
-	t->data = data;
-	t->device.device_type = kDLCPU;
-	t->device.device_id = 0;
-	t->ndim = 2;
-	t->dtype.code = kDLFloat;
-	t->dtype.bits = 32;
-	t->dtype.lanes = 1;
-	t->shape = shape;
-	t->strides = 0;
-	t->byte_offset = 0;
-}}
-
-static void fill2(TVMFFIAny *args, DLTensor *a, DLTensor *b)
-{{
-	unsigned i;
-	for (i = 0; i < 2; i++) {{
-		args[i].type_index = 0;
-		args[i].zero_padding = 0;
-		args[i].v_uint64 = 0;
-	}}
-	args[0].v_ptr = a;
-	args[1].v_ptr = b;
-}}
-
-static void fill3(TVMFFIAny *args, DLTensor *a, DLTensor *b, DLTensor *c)
-{{
-	unsigned i;
-	for (i = 0; i < 3; i++) {{
-		args[i].type_index = 0;
-		args[i].zero_padding = 0;
-		args[i].v_uint64 = 0;
-	}}
-	args[0].v_ptr = a;
-	args[1].v_ptr = b;
-	args[2].v_ptr = c;
-}}
 
 int nn_model_run_f32(const float *in, float *out)
 {{
@@ -186,15 +197,10 @@ int nn_model_run_f32(const float *in, float *out)
 	float *cur = buf0;
 	float *nxt = buf1;
 	float *swap;
-	int64_t shape_a[2], shape_b[2], shape_c[2];
-	DLTensor ta, tb, tc;
-	TVMFFIAny arg2[2], arg3[3];
 	unsigned i;
 
 	for (i = 0; i < {spec.IN}; i++)
 		cur[i] = in[i];
-	for (; i < {max_w}; i++)
-		cur[i] = 0;
 
 {body}
 
@@ -234,8 +240,9 @@ def main():
     )
     src = build_module(weights)
     names = set(re.findall(r"int32_t (__tvm_ffi_[A-Za-z0-9_]+)\s*\(", src))
+    kernels = emit_kernels(src)
     entry = emit_entry(weights, names)
-    (GEN / "kernels.c").write_text(src)
+    (GEN / "kernels.c").write_text(kernels)
     (GEN / "nn_entry.c").write_text(entry)
     out = spec.LAYERS[-1][0]
     (GEN / "io.h").write_text(

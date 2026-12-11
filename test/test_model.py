@@ -31,17 +31,10 @@ def ensure_sources():
 
 
 def load_library():
-    tvm = Path(subprocess.check_output(
-        [str(PY), "-c", "import pathlib, tvm; print(pathlib.Path(tvm.__file__).resolve().parents[1])"],
-        text=True,
-    ).strip())
     SO.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         "gcc", "-shared", "-fPIC", "-O2",
-        f"-I{tvm / 'tvm' / 'include'}",
-        f"-I{tvm / 'tvm_ffi' / 'include'}",
         "-o", str(SO),
-        str(MODEL / "tvm_stub.c"),
         str(BUILD / "kernels.c"),
         str(BUILD / "nn_entry.c"),
         "-lm",
