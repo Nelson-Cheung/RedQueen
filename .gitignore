@@ -2,3 +2,13 @@
 *.o
 .README.md
 build
+.tools
+*.ko
+*.mod
+*.mod.c
+*.o_shipped
+modules.order
+Module.symvers
+.Module.symvers.cmd
+.*.cmd
+__pycache__

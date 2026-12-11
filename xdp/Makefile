@@ -18,4 +18,4 @@ $(OUTPUT)/xdp: xdp.c mlp.h nn.h weights.h $(OUTPUT)/xdp.bpf.o | $(OUTPUT)
 	$(CLANG) $(USER_CFLAGS) xdp.c -o $@ -lbpf -lelf -lz
 
 clean:
-	rm -rf $(OUTPUT)
+	rm -f $(OUTPUT)/xdp $(OUTPUT)/xdp.bpf.o

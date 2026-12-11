@@ -1,7 +1,14 @@
-.PHONY: all clean
+.PHONY: all clean model test
 
 all:
-	$(MAKE) -C src
+	$(MAKE) -C xdp
+
+model:
+	$(MAKE) -C model
+
+test:
+	$(MAKE) -C test
 
 clean:
-	$(MAKE) -C src clean
+	$(MAKE) -C xdp clean
+	$(MAKE) -C model clean

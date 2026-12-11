@@ -18,6 +18,12 @@ Arguments are interface, seed, layer list. `--verify` does not attach. Ctrl-C de
 
 Each layer runs as a fully unrolled 32×32 tile (`xdp_l0`..`xdp_l7`). Narrower layers are zero-padded, so they cost the same. Adding a layer adds one tile and one tail call.
 
+## TVM module
+
+`setup.sh` installs a local Python 3.11 and Apache TVM. Edit `model/model.py`, then `make -C model`. Generated C, objects, and `nn_infer.ko` go to `build/model/`. The XDP kfunc is `nn_infer`. `make test` checks that C against the NumPy network.
+
+Module BTF is generated from `$(KDIR)/vmlinux`. If that file is missing, make copies `/sys/kernel/btf/vmlinux` (or the debug vmlinux) into the kernel build tree first. This kernel image has no BTF, so the module still builds and the kfunc is not published until `CONFIG_DEBUG_INFO_BTF` is enabled.
+
 ## Paper
 
 This repository is the artifact for [Real-Time Intrusion Detection and Prevention with Neural Network in Kernel using eBPF](https://doi.org/10.1109/DSN58291.2024.00048) (DSN 2024).
