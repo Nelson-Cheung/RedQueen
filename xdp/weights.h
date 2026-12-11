@@ -46,7 +46,7 @@ static inline int nn_build(struct nn_cfg *cfg, struct nn_weights *w,
 
 	nlayers = ndims - 1;
 	cfg->nlayers = nlayers;
-	cfg->pad = 0;
+	cfg->dport = 0;
 
 	for (__u32 L = 0; L < nlayers; L++) {
 		__u32 in = dims[L];

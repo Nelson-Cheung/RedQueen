@@ -191,6 +191,7 @@ int nn_model_run(const int32_t *in, int32_t *out)
 
 
 def main():
+    spec.apply_env()
     weights = spec.weights()
     if len(weights) != len(spec.LAYERS):
         sys.exit("weights() does not match LAYERS")

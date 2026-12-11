@@ -35,7 +35,7 @@ struct nn_layer {
 
 struct nn_cfg {
 	__u32 nlayers;
-	__u32 pad;
+	__u32 dport;
 	struct nn_layer layers[NN_MAX_LAYERS];
 };
 

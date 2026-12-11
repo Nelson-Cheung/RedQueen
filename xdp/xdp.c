@@ -53,36 +53,6 @@ static int bpf_obj_path(char *out, size_t sz)
 	return 0;
 }
 
-static int parse_dim_token(const char *tok, __u32 *out)
-{
-	char *end = NULL;
-	unsigned long v;
-
-	if (!tok || !*tok)
-		return -1;
-	v = strtoul(tok, &end, 10);
-	if (!end || *end || v == 0 || v > NN_MAX)
-		return -1;
-	*out = (__u32)v;
-	return 0;
-}
-
-/* "8,32,16,2" or a single integer token. */
-static int parse_dims(char *spec, __u32 *dims, __u32 *ndims)
-{
-	char *tok;
-
-	*ndims = 0;
-	for (tok = strtok(spec, ","); tok; tok = strtok(NULL, ",")) {
-		if (*ndims >= NN_MAX_LAYERS + 1)
-			return -1;
-		if (parse_dim_token(tok, &dims[*ndims]) != 0)
-			return -1;
-		(*ndims)++;
-	}
-	return *ndims >= 2 ? 0 : -1;
-}
-
 static void apply_layer(const struct nn_weights *w, const struct nn_layer *L,
 			const __s32 *src, __s32 *dst)
 {
@@ -206,15 +176,26 @@ static void detach_xdp(void)
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
-		"usage: %s <ifname> [seed] [d0,d1,d2,...]\n"
-		"       %s --verify [seed] [d0,d1,d2,...]\n"
+		"usage: %s <ifname> <dport>\n"
+		"       %s --verify\n"
 		"\n"
-		"d0 is the input width, each following number is the next layer.\n"
-		"Hidden layers use ReLU, the last layer is linear. Each width is\n"
-		"1..%d, and there are at most %d matrices. Default is 8,32,32,2.\n"
-		"The kernel tile is always %dx%d; widths outside the list are zero.\n"
-		"Packets are always passed. Ctrl-C detaches.\n",
-		argv0, argv0, NN_MAX, NN_MAX_LAYERS, NN_MAX, NN_MAX);
+		"TCP and UDP packets to dport are passed through bpf_infer and dropped.\n"
+		"Ctrl-C detaches.\n",
+		argv0, argv0);
+}
+
+static int parse_port(const char *s, __u32 *port)
+{
+	char *end = NULL;
+	unsigned long v;
+
+	if (!s || !*s)
+		return -1;
+	v = strtoul(s, &end, 10);
+	if (!end || *end || v == 0 || v > 65535)
+		return -1;
+	*port = (__u32)v;
+	return 0;
 }
 
 int main(int argc, char **argv)
@@ -227,27 +208,32 @@ int main(int argc, char **argv)
 	struct totals prev = {}, now = {};
 	struct sigaction sa = {};
 	char obj_path[4096];
-	char spec_buf[256];
 	__u32 dims[NN_MAX_LAYERS + 1];
 	__u32 ndims = 0;
+	__u32 dport = 0;
 	const char *ifname = NULL;
-	uint32_t seed;
+	uint32_t seed = 1;
 	int verify_only = 0;
 	int stats_fd = -1;
 	int err = 1;
 	int attached = 0;
-	int argi;
 
 	if (argc < 2 || !strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) {
 		usage(argv[0]);
 		return argc < 2 ? 1 : 0;
 	}
 	if (!strcmp(argv[1], "--verify")) {
+		if (argc != 2) {
+			usage(argv[0]);
+			return 1;
+		}
 		verify_only = 1;
-		argi = 2;
 	} else {
+		if (argc != 3 || parse_port(argv[2], &dport) != 0) {
+			usage(argv[0]);
+			return 1;
+		}
 		ifname = argv[1];
-		argi = 2;
 		ifindex = (int)if_nametoindex(ifname);
 		if (!ifindex) {
 			fprintf(stderr, "unknown interface %s\n", ifname);
@@ -255,28 +241,14 @@ int main(int argc, char **argv)
 		}
 	}
 
-	seed = (uint32_t)time(NULL);
 	memcpy(dims, k_default_dims, sizeof(k_default_dims));
 	ndims = sizeof(k_default_dims) / sizeof(k_default_dims[0]);
-	if (argi < argc && !strchr(argv[argi], ',')) {
-		seed = (uint32_t)strtoul(argv[argi], NULL, 0);
-		argi++;
-	}
-	if (argi < argc) {
-		snprintf(spec_buf, sizeof(spec_buf), "%s", argv[argi]);
-		if (parse_dims(spec_buf, dims, &ndims) != 0) {
-			fprintf(stderr, "bad layer list %s\n", argv[argi]);
-			usage(argv[0]);
-			return 1;
-		}
-	}
-	if (seed == 0)
-		seed = 1;
 	if (nn_build(&cfg, &weights, dims, ndims, seed) != 0) {
 		fprintf(stderr, "layer list does not fit (max %d layers, width <= %d)\n",
 			NN_MAX_LAYERS, NN_MAX);
 		return 1;
 	}
+	cfg.dport = dport;
 
 	libbpf_set_print(libbpf_print);
 	if (bpf_obj_path(obj_path, sizeof(obj_path)) < 0) {
@@ -369,7 +341,7 @@ int main(int argc, char **argv)
 	attached = 1;
 	stats_fd = bpf_map__fd(smap);
 
-	printf("interface %s, Ctrl-C to detach\n", ifname);
+	printf("interface %s, drop dport %u, Ctrl-C to detach\n", ifname, dport);
 	if (read_totals(stats_fd, &prev) != 0) {
 		fprintf(stderr, "stats read failed: %s\n", strerror(errno));
 		goto out;

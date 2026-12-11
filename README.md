@@ -1,28 +1,42 @@
 # NN-eBPF
 
-Fixed-point MLP on XDP, random Q16.16 weights, every packet returns `XDP_PASS`.
-
-`8,32,16,4,2` means `8 → 32 → ReLU → 16 → ReLU → 4 → ReLU → 2`. The first number is the input width. Hidden layers use ReLU. The last layer is linear. Default is `8,32,32,2`. Each width is 1..32, at most 8 layers.
-
-Inputs are eight header fields (length, ethertype, protocol, IP length, TTL, ports, TCP flags). Missing fields are 0. `y0 >= y1` is class 0.
+XDP drops TCP and UDP packets to one destination port and runs them through `bpf_infer`. Other packets are passed.
 
 ```sh
-make
-sudo ./build/xdp --verify 1 8,32,16,4,2
-sudo ./build/xdp eth1 42 8,32,16,4,2
+./run.sh drop eth1 3000
+./run.sh ebpf eth1 3000
+./run.sh lkm  eth1 3000
 ```
 
-Arguments are interface, seed, layer list. `--verify` does not attach. Ctrl-C detaches. Driver mode, then generic mode. An existing XDP program is left in place.
+`drop` only drops that port, with no inference. `pps` there is the baseline drop rate. `ebpf` implements `bpf_infer` as the fixed-point MLP inside the XDP programs (`8,32,32,2`, Q16.16, seed 1). `lkm` loads `kmod/`, whose only kfunc is `bpf_infer`, and an XDP program that calls it. The network behind that kfunc is `model/model.py`.
 
-`avg_ns` is inference time for that second, including tail calls. `pps` follows traffic on the interface.
+Eight header fields are the input (length, ethertype, protocol, IP length, TTL, ports, TCP flags). Missing fields are 0. Class 0 means the first logit is greater than or equal to the second.
 
-Each layer runs as a fully unrolled 32×32 tile (`xdp_l0`..`xdp_l7`). Narrower layers are zero-padded, so they cost the same. Adding a layer adds one tile and one tail call.
+Ctrl-C detaches. Driver mode, then generic mode. An existing XDP program is left in place. `pps` counts packets to that port. `avg_ns` is the inference time for those packets.
 
-## TVM module
+## Test
 
-`setup.sh` installs a local Python 3.11 and Apache TVM. Edit `model/model.py`, then `make -C model`. Generated C, objects, and `nn_infer.ko` go to `build/model/`. The XDP kfunc is `nn_infer`. `make test` checks that C against the NumPy network.
+Start one of the three commands above on the XDP host. From this host, SSH to the traffic generator and send UDP at the same port:
 
-Module BTF is generated from `$(KDIR)/vmlinux`. If that file is missing, make copies `/sys/kernel/btf/vmlinux` (or the debug vmlinux) into the kernel build tree first. This kernel image has no BTF, so the module still builds and the kfunc is not published until `CONFIG_DEBUG_INFO_BTF` is enabled.
+```sh
+python3 client.py --client 21.130.209.230 --client-port 36000 \
+    --server 21.130.209.150 --server-port 3000 \
+    --workers 128 --conns 8
+```
+
+Steady rates on that path, 64-byte frames to UDP port 3000. `ebpf` is the fixed-point `8-32-32-2` network. `lkm` is the float network in `model/model.py` (`8-32-16-4-2`).
+
+| mode | pps | per packet |
+| --- | --- | --- |
+| drop | 14.6 Mpps | — |
+| lkm | 11.8 Mpps | 1.40 µs |
+| ebpf | 7.8 Mpps | 3.60 µs |
+
+## Layout
+
+`xdp/` handles the port and the drop. `kmod/` publishes `bpf_infer`. `model/` is the only part that changes when the LKM network changes. `setup.sh` installs a local Python 3.11 and Apache TVM. `make test` checks the generated C against NumPy.
+
+Module BTF is generated from `$(KDIR)/vmlinux`. If that file is missing, `kmod` copies a BTF vmlinux into the kernel build tree first.
 
 ## Paper
 
