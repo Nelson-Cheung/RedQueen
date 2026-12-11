@@ -17,9 +17,13 @@ all: layers-check
 	$(MAKE) $(BUILD)/tvm_prebuilt.o
 
 layers-check:
-	mkdir -p $(BUILD)
-	printf '%s\n' '$(NN_LAYERS)' > $(BUILD)/nn.layers.new
-	if ! cmp -s $(BUILD)/nn.layers.new $(BUILD)/nn.layers || [ ! -f $(BUILD)/io.h ]; then \
+	@set -e; \
+	mkdir -p $(BUILD); \
+	printf '%s\n' '$(NN_LAYERS)' > $(BUILD)/nn.layers.new; \
+	if ! cmp -s $(BUILD)/nn.layers.new $(BUILD)/nn.layers \
+		|| [ ! -f $(BUILD)/kernels.c ] \
+		|| [ model.py -nt $(BUILD)/kernels.c ] \
+		|| [ compile.py -nt $(BUILD)/kernels.c ]; then \
 		PYTHONDONTWRITEBYTECODE=1 $(PY) compile.py $(BUILD); \
 		mv $(BUILD)/nn.layers.new $(BUILD)/nn.layers; \
 	else \

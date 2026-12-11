@@ -24,7 +24,7 @@ python3 client.py --client 21.130.209.230 --client-port 36000 \
     --workers 128 --conns 8
 ```
 
-Steady rates on that path, 64-byte frames to UDP port 3000. `ebpf` is the fixed-point `8-32-32-2` network. `lkm` is the float network in `model/model.py` (`8-32-16-4-2`).
+Steady rates on that path, 64-byte frames to UDP port 3000. `ebpf` is the fixed-point `8-32-32-2` network. `lkm` is now the same shape in float. The `lkm` row below was measured with the previous `8-32-16-4-2` network.
 
 | mode | pps | per packet |
 | --- | --- | --- |

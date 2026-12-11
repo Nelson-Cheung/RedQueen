@@ -12,8 +12,7 @@ SEED = 1
 IN = 8
 LAYERS = [
     (32, "relu"),
-    (16, "relu"),
-    (4, "relu"),
+    (32, "relu"),
     (2, None),
 ]
 

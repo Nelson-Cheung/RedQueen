@@ -56,19 +56,51 @@ def c_array(name, arr):
     return f"static float {name}[{flat.size}] = {{{body}}};\n"
 
 
-def emit_entry(weights):
+def by_suffix(names, prefix):
+    found = []
+    for name in names:
+        if name == prefix:
+            found.append((0, name))
+        elif name.startswith(prefix) and name[len(prefix) :].isdigit():
+            found.append((int(name[len(prefix) :]), name))
+    return [name for _, name in sorted(found)]
+
+
+def symbol_map(names):
+    """TVM emits one C function per distinct kernel, so identical ReLUs share a name."""
+    mats = by_suffix(names, "__tvm_ffi_matmul")
+    relus = by_suffix(names, "__tvm_ffi_relu")
+    mat_for = {}
+    relu_for = {}
+    width = spec.IN
+    mi = ri = 0
+    for units, act in spec.LAYERS:
+        key = (width, units)
+        if key not in mat_for:
+            if mi >= len(mats):
+                sys.exit(f"TVM matmul missing for {width}->{units}; have {mats}")
+            mat_for[key] = mats[mi]
+            mi += 1
+        if act == "relu" and units not in relu_for:
+            if ri >= len(relus):
+                sys.exit(f"TVM relu missing for width {units}; have {relus}")
+            relu_for[units] = relus[ri]
+            ri += 1
+        width = units
+    return mat_for, relu_for
+
+
+def emit_entry(weights, names):
+    mat_for, relu_for = symbol_map(names)
     width = spec.IN
     max_w = max(width, *(units for units, _ in spec.LAYERS))
     lines = []
     decls = []
-    mats = 0
-    relus = 0
     for i, ((units, act), W) in enumerate(zip(spec.LAYERS, weights)):
         wt = np.ascontiguousarray(W.T)
         lines.append(c_array(f"w{i}", wt))
-        mat = "__tvm_ffi_matmul" if mats == 0 else f"__tvm_ffi_matmul{mats}"
+        mat = mat_for[(width, units)]
         decls.append(mat)
-        mats += 1
         step = [
             f"    /* layer {i}: {width} -> {units} */",
             f"    shape_a[0] = 1; shape_a[1] = {width};",
@@ -81,9 +113,8 @@ def emit_entry(weights):
             f"    if ({mat}(0, arg3, 3, 0)) return -1;",
         ]
         if act == "relu":
-            relu = "__tvm_ffi_relu" if relus == 0 else f"__tvm_ffi_relu{relus}"
+            relu = relu_for[units]
             decls.append(relu)
-            relus += 1
             step += [
                 f"    shape_a[0] = 1; shape_a[1] = {units};",
                 "    tensor2(&ta, nxt, shape_a);",
@@ -98,8 +129,9 @@ def emit_entry(weights):
         lines.append("\n".join(step))
         width = units
     body = "\n".join(lines)
+    ordered = list(dict.fromkeys(decls))
     externs = "\n".join(
-        f"extern int32_t {name}(void *, void *, int32_t, void *);" for name in decls
+        f"extern int32_t {name}(void *, void *, int32_t, void *);" for name in ordered
     )
     return f"""
 #include <stdint.h>
@@ -201,20 +233,10 @@ def main():
         **{f"w{i}": np.ascontiguousarray(W.T) for i, W in enumerate(weights)},
     )
     src = build_module(weights)
+    names = set(re.findall(r"int32_t (__tvm_ffi_[A-Za-z0-9_]+)\s*\(", src))
+    entry = emit_entry(weights, names)
     (GEN / "kernels.c").write_text(src)
-    names = sorted(set(re.findall(r"__tvm_ffi_[A-Za-z0-9_]+", src)))
-    needed = []
-    mats = relus = 0
-    for _units, act in spec.LAYERS:
-        needed.append("__tvm_ffi_matmul" if mats == 0 else f"__tvm_ffi_matmul{mats}")
-        mats += 1
-        if act == "relu":
-            needed.append("__tvm_ffi_relu" if relus == 0 else f"__tvm_ffi_relu{relus}")
-            relus += 1
-    missing = [n for n in needed if n not in names]
-    if missing:
-        sys.exit(f"TVM symbols missing: {missing}; have {names}")
-    (GEN / "nn_entry.c").write_text(emit_entry(weights))
+    (GEN / "nn_entry.c").write_text(entry)
     out = spec.LAYERS[-1][0]
     (GEN / "io.h").write_text(
         f"#ifndef NN_IO_H\n#define NN_IO_H\n#define NN_IN {spec.IN}\n#define NN_OUT {out}\n#endif\n"
