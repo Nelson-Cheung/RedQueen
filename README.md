@@ -17,3 +17,20 @@ Arguments are interface, seed, layer list. `--verify` does not attach. Ctrl-C de
 `avg_ns` is inference time for that second, including tail calls. `pps` follows traffic on the interface.
 
 Each layer runs as a fully unrolled 32×32 tile (`xdp_l0`..`xdp_l7`). Narrower layers are zero-padded, so they cost the same. Adding a layer adds one tile and one tail call.
+
+## Paper
+
+This repository is the artifact for [Real-Time Intrusion Detection and Prevention with Neural Network in Kernel using eBPF](https://doi.org/10.1109/DSN58291.2024.00048) (DSN 2024).
+
+```bibtex
+@inproceedings{zhang2024nn-ebpf,
+  author    = {Zhang, Junyu and Chen, Pengfei and He, Zilong and Chen, Hongyang and Li, Xiaoyun},
+  title     = {Real-Time Intrusion Detection and Prevention with Neural Network in Kernel using {eBPF}},
+  booktitle = {2024 54th Annual IEEE/IFIP International Conference on Dependable Systems and Networks (DSN)},
+  year      = {2024},
+  pages     = {416--428},
+  address   = {Brisbane, Australia},
+  publisher = {IEEE},
+  doi       = {10.1109/DSN58291.2024.00048}
+}
+```
