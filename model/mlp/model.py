@@ -1,8 +1,4 @@
-"""MLP compiled into the kernel module.
-
-Edit IN and LAYERS. XDP always calls bpf_infer and does not see this shape.
-Each pair is (output width, activation). The last activation should be None.
-"""
+"""MLP: 8 -> 32 -> 32 -> 2. Hidden layers use ReLU. The last layer is linear."""
 
 import os
 

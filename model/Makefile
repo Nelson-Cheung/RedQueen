@@ -1,4 +1,4 @@
-# Compile model.py into a kernel object. The network lives only in this directory.
+# Compile model/mlp into a kernel object.
 MODEL_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD := $(abspath $(MODEL_DIR)/../build/model)
 PY ?= $(MODEL_DIR)/../.tools/python/bin/python3
@@ -22,7 +22,7 @@ layers-check:
 	printf '%s\n' '$(NN_LAYERS)' > $(BUILD)/nn.layers.new; \
 	if ! cmp -s $(BUILD)/nn.layers.new $(BUILD)/nn.layers \
 		|| [ ! -f $(BUILD)/kernels.c ] \
-		|| [ model.py -nt $(BUILD)/kernels.c ] \
+		|| [ mlp/model.py -nt $(BUILD)/kernels.c ] \
 		|| [ compile.py -nt $(BUILD)/kernels.c ]; then \
 		PYTHONDONTWRITEBYTECODE=1 $(PY) compile.py $(BUILD); \
 		mv $(BUILD)/nn.layers.new $(BUILD)/nn.layers; \

@@ -10,7 +10,7 @@ import tvm
 from tvm import relax as rx
 from tvm.tirx import PrimFunc
 
-import model as spec
+import mlp.model as spec
 
 ROOT = Path(__file__).resolve().parent
 GEN = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT.parent / "build" / "model"
@@ -140,6 +140,8 @@ def c_name(tvm_name):
 def emit_kernels(src):
     parts = []
     for name, body in function_bodies(src).items():
+        if not re.search(r"\sfor\s*\(", body):
+            continue
         ptrs = pointer_names(body, name)
         params = []
         for i, ptr in enumerate(ptrs):

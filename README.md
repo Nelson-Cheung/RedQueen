@@ -8,7 +8,7 @@ XDP drops TCP and UDP packets to one destination port and runs them through `bpf
 ./run.sh lkm  eth1 3000
 ```
 
-`drop` only drops that port, with no inference. `pps` there is the baseline drop rate. `ebpf` implements `bpf_infer` as the fixed-point MLP inside the XDP programs (`8,32,32,2`, Q16.16, seed 1). `lkm` loads `kmod/`, whose only kfunc is `bpf_infer`, and an XDP program that calls it. The network behind that kfunc is `model/model.py`.
+`drop` only drops that port, with no inference. `pps` there is the baseline drop rate. `ebpf` implements `bpf_infer` as the fixed-point MLP inside the XDP programs (`8,32,32,2`, Q16.16, seed 1). `lkm` loads `kmod/`, whose only kfunc is `bpf_infer`. The network is `model/mlp`.
 
 Eight header fields are the input (length, ethertype, protocol, IP length, TTL, ports, TCP flags). Missing fields are 0. Class 0 means the first logit is greater than or equal to the second.
 
@@ -34,7 +34,7 @@ Steady rates on that path, 64-byte frames to UDP port 3000. `ebpf` is the fixed-
 
 ## Layout
 
-`xdp/` handles the port and the drop. `kmod/` publishes `bpf_infer`. `model/` is the only part that changes when the LKM network changes. `setup.sh` installs a local Python 3.11 and Apache TVM. `make test` checks the generated C against NumPy.
+`xdp/` handles the port and the drop. `kmod/` publishes `bpf_infer`. `model/mlp` is the classifier. `setup.sh` installs a local Python 3.11 and Apache TVM. `make test` checks the generated C against NumPy.
 
 Module BTF is generated from `$(KDIR)/vmlinux`. If that file is missing, `kmod` copies a BTF vmlinux into the kernel build tree first.
 

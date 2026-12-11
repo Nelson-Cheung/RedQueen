@@ -63,7 +63,7 @@ def run_c(lib, x, n_out):
 
 def main():
     sys.path.insert(0, str(MODEL))
-    import model
+    import mlp.model as model
 
     ensure_sources()
     lib = load_library()
